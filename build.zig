@@ -21,12 +21,10 @@ pub fn build(b: *std.Build) !void {
         .root_source_file = weights_files.add("trained_weights.zig", "pub const json = @embedFile(\"weights.json\");\n"),
     });
 
-    const raylib_dep = b.dependency("raylib_zig", .{
-        .target = target,
-        .optimize = optimize,
-        .linux_display_backend = .Wayland,
-    });
-    const raylib_artifact = raylib_dep.artifact("raylib");
+    // The desktop game needs raylib-zig, whose build script requires the
+    // Wayland dev tools. Web-only builds (like the Docker image) pass
+    // -Ddesktop=false so the dependency is never fetched or configured.
+    const desktop = b.option(bool, "desktop", "Configure the raylib desktop game (default true)") orelse true;
 
     const Exe = struct {
         name: []const u8,
@@ -44,6 +42,7 @@ pub fn build(b: *std.Build) !void {
     };
 
     for (exes) |spec| {
+        if (spec.raylib and !desktop) continue;
         const exe = b.addExecutable(.{
             .name = spec.name,
             .root_module = b.createModule(.{
@@ -55,7 +54,12 @@ pub fn build(b: *std.Build) !void {
         exe.root_module.addOptions("config", ai_options);
         exe.root_module.addImport("trained_weights", weights_mod);
         if (spec.raylib) {
-            exe.linkLibrary(raylib_artifact);
+            const raylib_dep = b.lazyDependency("raylib_zig", .{
+                .target = target,
+                .optimize = optimize,
+                .linux_display_backend = .Wayland,
+            }) orelse continue;
+            exe.linkLibrary(raylib_dep.artifact("raylib"));
             // raylib's static archive lists the system .so files it needs as
             // members; LLD warns about them and Zig 0.15 fails the build on any
             // linker warning. Zig's own ELF linker handles them.

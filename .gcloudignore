@@ -1,0 +1,14 @@
+# Upload only what the Docker build needs (mirrors .dockerignore).
+.git
+.github
+.zig-cache
+zig-out
+public
+libs
+assets
+docs
+tools
+*:Zone.Identifier
+data/*
+!data/weights.json
+.gcloudignore
