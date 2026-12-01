@@ -6,7 +6,7 @@ The browser build is served from **Google Cloud Run** in `asia-southeast1`:
 ```text
 Dockerfile, stage 1   emsdk 6.0.1 + Zig 0.15.2 + raylib 6.0 (pinned, checksummed)
                       -> zig build web -Ddesktop=false
-Dockerfile, stage 2   non-root nginx serving index.html, game.js, game.wasm, game.data
+Dockerfile, stage 2   non-root nginx serving index.html, game.js and game.wasm
         |  docker push
 Artifact Registry     asia-southeast1-docker.pkg.dev/<project>/ambigui2/web:<git sha>
         |  gcloud run deploy
@@ -14,7 +14,7 @@ Cloud Run "ambigui2"  public HTTPS, scales to zero, at most 2 instances
 ```
 
 There is no backend. The game and the AI run in the player's browser, so the
-container only serves about 0.3 MB of static files (gzip). `deploy/nginx.conf`
+container only serves about 140 KB of static files (gzip). `deploy/nginx.conf`
 sets the wasm MIME type, gzip, ETag revalidation (the file names are not
 content-hashed, so every visit picks up a new deploy), a Content Security Policy
 and other security headers.

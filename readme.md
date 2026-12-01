@@ -7,7 +7,7 @@ evaluation through self-play. Written from scratch in Zig, and runs on the
 desktop, in a terminal, and in the browser through WebAssembly.
 
 **[Play it in your browser](https://ambigui2-1018897487210.asia-southeast1.run.app)**
-(Player vs AI, about 0.3 MB to download, hosted on Google Cloud Run).
+(Player vs AI, about 140 KB to download, hosted on Google Cloud Run).
 
 <p align="center">
   <img src="docs/ai-hard.gif" alt="The Hard AI playing: each falling piece shows two possible shapes, with outlined landing spots labelled by probability" width="420">
@@ -38,8 +38,12 @@ it becomes.
 - **One codebase, three platforms.** Desktop (raylib), terminal, and browser.
   The browser has no threads, so the AI runs as a resumable search that thinks
   for about 6 ms per frame and keeps the game at 60 fps. The whole web build is
-  about 0.5 MB.
-- **Tested and verified.** 43 unit tests and CI on every push. Performance
+  about 140 KB compressed.
+- **Game-quality interface, no image assets.** Menus, a colored glossy stack,
+  line-clear particles and flashes, action text, screen shake, a countdown, a
+  pause menu and results screens are all drawn in code from a 1280×720 virtual
+  canvas that scales to any window. Fonts are subset and embedded in the binary.
+- **Tested and verified.** 48 unit tests and CI on every push. Performance
   refactors were checked against recorded moves from the old code: identical
   moves on every seed before any behaviour change was made.
 
@@ -132,7 +136,10 @@ value(chance) = p * value(A) + (1 - p) * value(B)
 - Standard scoring (100 / 300 / 500 / 800 × level). The level goes up every 10
   lines, and gravity speeds up with it.
 
-![Player vs AI: both boards, with hold and next boxes, A/B probability boxes, and probability-labelled landing ghosts](docs/screenshot-vs-ai.png)
+<p align="center">
+  <img src="docs/screenshot-menu.png" alt="Main menu: the AMBIGUI2 title over a dark background with Solo, Versus AI and How to Play cards" width="49%">
+  <img src="docs/screenshot-vs-ai.png" alt="Versus AI: two playfields with colored stacks, hold, next and collapse-odds panels, live stats and a DOUBLE action popup" width="49%">
+</p>
 
 ## Play
 
@@ -163,7 +170,8 @@ zig build demo
 | ↑ or X | Rotate clockwise |
 | Z or Left Ctrl | Rotate counter-clockwise |
 | C or Left Shift | Hold |
-| R | Back to menu after game over |
+| Esc | Pause (resume, restart or quit to menu) |
+| Enter / mouse | Choose in menus |
 
 | Difficulty | Opponent |
 |---|---|
@@ -255,7 +263,7 @@ search.
 src/
   engine/   bitboard, pieces, collision, SRS kicks, 7-bag, board features, game rules
   ai/       expectimax search, background worker, GA and CMA-ES trainers
-  ui/       raylib renderer, app state machine and keyboard handling (desktop + web)
+  ui/       app state machine, screens, playfield view, effects, theme and input (desktop + web)
   renderer_main.zig   desktop entry point
   web_main.zig        browser entry point
   main.zig            terminal entry point

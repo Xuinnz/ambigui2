@@ -120,13 +120,11 @@ pub fn build(b: *std.Build) !void {
         "-sALLOW_MEMORY_GROWTH=1",
         "-sEXPORTED_FUNCTIONS=['_game_init','_updateFrame']",
         "-O2",
-        "--preload-file",
+        "-o",
     });
-    // Mounted at /web-assets in the browser's virtual filesystem.
-    emcc.addDecoratedDirectoryArg("", b.path("web-assets"), "@/web-assets");
-    emcc.addArg("-o");
     const game_js = emcc.addOutputFileArg("game.js");
-    // emcc writes game.wasm and game.data next to game.js.
+    // emcc writes game.wasm next to game.js. Fonts are embedded, so there is
+    // no asset bundle to preload.
     const web_dir = game_js.dirname();
 
     const install_web = b.addInstallDirectory(.{

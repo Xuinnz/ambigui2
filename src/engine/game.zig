@@ -121,6 +121,17 @@ fn projectPiece(self: *GameState, piece: Piece, wall_out: bool) bool {
     return lock_out;
 }
 
+/// What the most recent lock did, so frontends can animate it.
+/// Purely informational: nothing in the game logic or the AI reads it.
+pub const LockEvent = struct {
+    /// The state the piece collapsed into, where it locked.
+    piece: Piece,
+    /// Rows (bit r = row r) that this lock cleared, in board rows from before the clear.
+    cleared_rows: u32,
+    /// True if an overhanging I piece added a garbage line.
+    penalty: bool,
+};
+
 /// Defines the terminal conditions for a game session.
 pub const TopOutReason = enum {
     /// A piece spawned overlapping an existing locked block.
@@ -147,6 +158,9 @@ pub const GameState = struct {
     level: u32,
     game_over: bool,
     top_out_reason: ?TopOutReason,
+    /// Increments on every lock; `last_lock` describes the latest one.
+    lock_count: u32,
+    last_lock: LockEvent,
 
     /// Initializes the engine. A fixed seed guarantees deterministic chance nodes
     /// for the Expectimax search tree and reproducible debugging.
@@ -168,6 +182,8 @@ pub const GameState = struct {
             .level = 0,
             .game_over = false,
             .top_out_reason = null,
+            .lock_count = 0,
+            .last_lock = undefined,
         };
 
         state.next_piece = state.generateQuantumPiece();
@@ -582,6 +598,9 @@ pub const GameState = struct {
         const final_piece = if (pick_a) self.current_piece.state_a else self.current_piece.state_b;
         const final_wall_out = if (pick_a) self.current_piece.wall_out_a else self.current_piece.wall_out_b;
 
+        self.lock_count += 1;
+        self.last_lock = .{ .piece = final_piece, .cleared_rows = 0, .penalty = false };
+
         // ALWAYS project the winner to the board, ignoring legacy locked flags.
         if (projectPiece(self, final_piece, final_wall_out)) {
             self.game_over = true;
@@ -589,6 +608,7 @@ pub const GameState = struct {
             return;
         }
 
+        self.last_lock.cleared_rows = self.board.fullRowsMask();
         const cleared = self.board.clearFullLines();
         std.debug.assert(cleared <= 4);
         self.lines_cleared += @as(u32, cleared);
@@ -599,6 +619,7 @@ pub const GameState = struct {
 
         // An I piece that locked hanging over a wall costs a garbage line.
         if (final_piece.shape_type == .I and final_wall_out) {
+            self.last_lock.penalty = true;
             const hole_col: usize = Board.WIDTH / 2;
             if (self.board.addPenaltyLine(hole_col)) {
                 self.game_over = true;
@@ -696,4 +717,30 @@ test "an I piece cannot be pushed off the board" {
     for (0..40) |_| state.tryMoveHorizontal(1);
     try std.testing.expect(!physics.checkCollisionIgnoreWalls(&state.board, &state.current_piece.state_a));
     try std.testing.expect(state.current_piece.state_a.x <= 7);
+}
+
+test "locks are reported with their cleared rows" {
+    var state = GameState.init(21);
+    const before = state.lock_count;
+    state.hardDrop();
+    try std.testing.expectEqual(before + 1, state.lock_count);
+    try std.testing.expectEqual(@as(u32, 0), state.last_lock.cleared_rows);
+
+    // Fill row 19 except column 9, then drop a vertical I into the gap.
+    state.board.clear();
+    state.board.grid[19] = Board.ROW_MASK & ~@as(u16, 1 << 9);
+    state.current_piece = QuantumPiece.init(.I, .O, 1.0, state.current_piece.serial);
+    state.current_piece.state_a.rotateCW();
+    state.current_piece.state_a.x = 7;
+    state.current_piece.state_b.x = 3;
+    state.applyMoveDeterministic(&.{
+        .state_a = state.projectGhostPiece(&state.current_piece.state_a),
+        .state_b = state.projectGhostPiece(&state.current_piece.state_b),
+        .a_valid = true,
+        .b_valid = true,
+        .wall_out_a = false,
+        .wall_out_b = false,
+    }, true, false);
+    try std.testing.expectEqual(@as(u32, 1 << 19), state.last_lock.cleared_rows);
+    try std.testing.expectEqual(ShapeType.I, state.last_lock.piece.shape_type);
 }

@@ -1,7 +1,7 @@
 //Desktop entry point: raylib window, AI searching on a background thread.
 const std = @import("std");
 const rl = @import("ui/rl.zig").c;
-const renderer = @import("ui/renderer.zig");
+const theme = @import("ui/theme.zig");
 const app_mod = @import("ui/app.zig");
 const agent = @import("ai/agent.zig");
 const ai_worker_mod = @import("ai/worker.zig");
@@ -34,12 +34,13 @@ fn randomSeed() u64 {
 }
 
 pub fn main() !void {
-    rl.InitWindow(renderer.WIN_W, renderer.WIN_H, "ambigui2");
+    rl.SetConfigFlags(rl.FLAG_WINDOW_RESIZABLE | rl.FLAG_VSYNC_HINT | rl.FLAG_MSAA_4X_HINT);
+    rl.InitWindow(theme.VW, theme.VH, "ambigui2");
     defer rl.CloseWindow();
+    rl.SetWindowMinSize(640, 360);
     rl.SetTargetFPS(60);
-
-    // Preload ALL assets before the game loop — no mid-game freezes
-    renderer.preloadAssets();
+    // Esc opens the pause menu instead of closing the window.
+    rl.SetExitKey(rl.KEY_NULL);
 
     const medium = agent.profileFor(.Medium);
     var ai = ThreadedAi{ .worker = AiWorker.init(medium.search, medium.weights) };
@@ -49,8 +50,8 @@ pub fn main() !void {
         ai_thread.join();
     }
 
-    var app = app_mod.App(ThreadedAi).init(&ai, config.seed, randomSeed);
-    while (!rl.WindowShouldClose()) {
-        app.frame(std.time.milliTimestamp());
+    var app = app_mod.App(ThreadedAi).init(&ai, config.seed, randomSeed, true);
+    while (!rl.WindowShouldClose() and !app.should_quit) {
+        app.frame();
     }
 }
