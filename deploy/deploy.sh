@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the current commit with Cloud Build and deploys it to Cloud Run.
-# Run deploy/setup.sh once before the first deploy.
+# Builds the current commit with Docker, pushes it to Artifact Registry and
+# deploys it to Cloud Run. Run deploy/setup.sh once before the first deploy.
 set -euo pipefail
 
 PROJECT="${PROJECT:-$(gcloud config get-value project 2>/dev/null)}"
@@ -15,7 +15,10 @@ fi
 TAG="$(git rev-parse --short HEAD)"
 IMAGE="$REGION-docker.pkg.dev/$PROJECT/$REPO/web:$TAG"
 
-gcloud builds submit --project "$PROJECT" --region "$REGION" --tag "$IMAGE" .
+# Lets docker push authenticate to Artifact Registry with your gcloud login.
+gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+docker build --platform linux/amd64 -t "$IMAGE" .
+docker push "$IMAGE"
 
 # Static files only: one small gen1 instance handles plenty of players, and
 # max-instances caps what a traffic spike can cost.

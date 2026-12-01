@@ -9,7 +9,7 @@ REPO="${REPO:-ambigui2}"
 
 echo "project=$PROJECT region=$REGION repo=$REPO"
 
-gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
   --project "$PROJECT"
 
 if ! gcloud artifacts repositories describe "$REPO" --location "$REGION" --project "$PROJECT" >/dev/null 2>&1; then
