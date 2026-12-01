@@ -6,6 +6,9 @@ Tetris in superposition, with an expectimax AI opponent that learns its own
 evaluation through self-play. Written from scratch in Zig, and runs on the
 desktop, in a terminal, and in the browser through WebAssembly.
 
+**[Play it in your browser](https://ambigui2-1018897487210.asia-southeast1.run.app)**
+(Player vs AI, about 0.3 MB to download, hosted on Google Cloud Run).
+
 <p align="center">
   <img src="docs/ai-hard.gif" alt="The Hard AI playing: each falling piece shows two possible shapes, with outlined landing spots labelled by probability" width="420">
   <br>
@@ -185,6 +188,20 @@ python3 -m http.server -d zig-out/web 8000
 ```
 
 Then open <http://localhost:8000>.
+
+To build it without installing emsdk or raylib, use the Docker image, which
+compiles everything from pinned sources:
+
+```bash
+docker build -t ambigui2-web .
+```
+
+```bash
+docker run --rm -p 8080:8080 ambigui2-web
+```
+
+The live site is this image running on Cloud Run; see
+[deploy/README.md](deploy/README.md).
 
 ### Training and benchmarking
 
