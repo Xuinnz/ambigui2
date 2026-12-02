@@ -27,9 +27,16 @@ pub const UiInput = struct {
 
 /// Deep gradient with slowly rising pairs of overlapping pieces: the
 /// superposition motif, kept faint so it never competes with the game.
-pub fn drawBackground(time: f32, intensity: f32) void {
+pub fn drawBackground(clock: f32, intensity: f32) void {
+    const time = if (theme.reduced_motion) 0 else clock;
     rl.DrawRectangleGradientV(0, 0, theme.VW, theme.VH, theme.bg_top, theme.bg_bottom);
 
+    // A quiet coordinate field anchors the floating superpositions.
+    for (0..27) |col| {
+        for (0..16) |row| {
+            rl.DrawCircle(@intCast(col * 48), @intCast(row * 48), 1, theme.alpha(theme.ink_dim, 0.065 * intensity));
+        }
+    }
     const shapes = [_]ShapeType{ .T, .I, .S, .L, .O, .Z, .J };
     var rng = std.Random.Xoshiro256.init(0xBAC6);
     const random = rng.random();
@@ -46,7 +53,7 @@ pub fn drawBackground(time: f32, intensity: f32) void {
         var pb = Piece.init(b);
         for (0..i % 4) |_| pa.rotateCW();
         for (0..(i + 1) % 4) |_| pb.rotateCW();
-        const op = (0.05 + random.float(f32) * 0.05) * intensity;
+        const op = (0.025 + random.float(f32) * 0.03) * intensity;
         board_view.drawMini(&pa, x + sway, y, cell, op);
         board_view.drawMini(&pb, x + sway + cell * 0.6, y + cell * 0.6, cell, op * 0.7);
     }
@@ -69,40 +76,58 @@ pub const Menu = struct {
     /// Per-item hover animation, 0..1.
     hover: [8]f32 = [_]f32{0} ** 8,
 
+    age: f32 = 0,
+    last_mouse: ?rl.Vector2 = null,
+
+    pub fn enter(self: *Menu) void {
+        self.age = 0;
+        self.last_mouse = null;
+        self.hover = [_]f32{0} ** 8;
+    }
+
     /// Draws `items` as stacked cards and returns the index chosen this frame.
     pub fn run(self: *Menu, items: []const Item, x: f32, y: f32, w: f32, h: f32, ui: UiInput, dt: f32) ?usize {
+        if (items.len == 0) return null;
+        self.selected = @min(self.selected, items.len - 1);
+        self.age += dt;
+        const moved = if (self.last_mouse) |last| @abs(ui.mouse.x - last.x) + @abs(ui.mouse.y - last.y) > 0.5 else false;
+        self.last_mouse = ui.mouse;
+        // Pointer focus only changes on deliberate movement or a click.
+        if (moved or ui.clicked) {
+            for (items, 0..) |_, i| {
+                if (rl.CheckCollisionPointRec(ui.mouse, theme.rect(x, y + @as(f32, @floatFromInt(i)) * (h + 12), w, h))) self.selected = i;
+            }
+        }
         if (ui.up) self.selected = (self.selected + items.len - 1) % items.len;
         if (ui.down) self.selected = (self.selected + 1) % items.len;
 
         var chosen: ?usize = null;
         for (items, 0..) |item, i| {
             const r = theme.rect(x, y + @as(f32, @floatFromInt(i)) * (h + 12), w, h);
-            if (rl.CheckCollisionPointRec(ui.mouse, r)) {
-                self.selected = i;
-                if (ui.clicked) chosen = i;
-            }
+            if (ui.clicked and rl.CheckCollisionPointRec(ui.mouse, r)) chosen = i;
             const target: f32 = if (self.selected == i) 1 else 0;
-            self.hover[i] += (target - self.hover[i]) * @min(1, dt * 14);
-            drawCard(item, r, self.hover[i]);
+            self.hover[i] = theme.approach(self.hover[i], target, 16, dt);
+            const reveal = if (theme.reduced_motion) 1 else theme.easeOut((self.age - @as(f32, @floatFromInt(i)) * 0.045) / 0.32);
+            // Content settles inside a stable card and hit target.
+            drawCard(item, r, self.hover[i], reveal, i);
         }
         if (ui.confirm) chosen = self.selected;
         return chosen;
     }
 };
 
-fn drawCard(item: Item, r: rl.Rectangle, hover: f32) void {
-    const shifted = theme.rect(r.x + hover * 14, r.y, r.width, r.height);
-    rl.DrawRectangleRounded(shifted, 0.12, 8, theme.alpha(theme.mix(theme.panel_fill, item.accent, 0.10 + 0.12 * hover), 0.92));
-    rl.DrawRectangleRoundedLinesEx(shifted, 0.12, 8, 1.5, theme.alpha(theme.mix(theme.panel_edge, item.accent, hover), 0.9));
-    rl.DrawRectangleRec(theme.rect(shifted.x, shifted.y + 10, 5 + hover * 3, shifted.height - 20), item.accent);
-
+fn drawCard(item: Item, r: rl.Rectangle, hover: f32, reveal: f32, index: usize) void {
+    theme.panel(r, null);
+    rl.DrawRectangleRounded(r, 0.12, 8, theme.alpha(item.accent, 0.09 * hover));
+    rl.DrawRectangleRoundedLinesEx(r, 0.12, 8, 1, theme.alpha(item.accent, 0.75 * hover));
+    rl.DrawRectangleRounded(theme.rect(r.x + 12, r.y + 18, 3, r.height - 36), 1, 6, theme.alpha(item.accent, 0.35 + 0.65 * hover));
+    const dx = (1 - reveal) * 14;
+    theme.textf(r.x + 30 + dx, r.y + r.height / 2 - 10, .{ .size = 18, .weight = .bold, .color = theme.alpha(item.accent, reveal) }, "0{d}", .{index + 1});
     const has_detail = item.detail.len > 0;
-    const title_y = if (has_detail) shifted.y + shifted.height / 2 - 30 else shifted.y + shifted.height / 2 - 18;
-    theme.text(item.title, shifted.x + 28, title_y, .{ .size = 36, .weight = .bold, .color = theme.ink, .spacing = 3 });
-    if (has_detail) {
-        theme.text(item.detail, shifted.x + 30, shifted.y + shifted.height / 2 + 6, .{ .size = 19, .color = theme.mix(theme.ink_dim, theme.ink, hover) });
-    }
-    theme.text(">", shifted.x + shifted.width - 34, shifted.y + shifted.height / 2 - 18, .{ .size = 34, .weight = .bold, .color = theme.alpha(item.accent, 0.3 + 0.7 * hover) });
+    const title_y = if (has_detail) r.y + r.height / 2 - 28 else r.y + r.height / 2 - 17;
+    theme.text(item.title, r.x + 68 + dx, title_y, .{ .size = 32, .weight = .bold, .color = theme.alpha(theme.ink, reveal), .spacing = 2 });
+    if (has_detail) theme.text(item.detail, r.x + 68 + dx, r.y + r.height / 2 + 8, .{ .size = 18, .color = theme.alpha(theme.ink_dim, reveal) });
+    theme.text(">", r.x + r.width - 38 + hover * 4, r.y + r.height / 2 - 16, .{ .size = 30, .weight = .bold, .color = theme.alpha(item.accent, 0.4 + 0.6 * hover) });
 }
 
 fn hint(str: [:0]const u8) void {
@@ -114,34 +139,66 @@ fn hint(str: [:0]const u8) void {
 pub const MainChoice = enum { solo, versus, how_to_play, quit };
 
 pub fn mainMenu(menu: *Menu, ui: UiInput, dt: f32, time: f32, allow_quit: bool) ?MainChoice {
-    drawTitle(120, 96, time);
+    theme.label("A GAME OF POSSIBILITIES", 80, 64, theme.player_accent);
+    drawTitle(76, 98, time);
+    theme.text("Two shapes. One decision.", 82, 210, .{ .size = 30, .color = theme.ink });
+    theme.text("Find your rhythm in the uncertainty.", 82, 246, .{ .size = 21, .color = theme.ink_dim });
+    theme.label("CHOOSE YOUR MODE", 82, 306, theme.ink_muted);
+    drawSuperposition(time);
 
     const all = [_]Item{
-        .{ .title = "SOLO", .detail = "Clear lines at your own pace", .accent = theme.player_accent },
-        .{ .title = "VERSUS AI", .detail = "Race an expectimax AI on the same pieces", .accent = theme.ai_accent },
-        .{ .title = "HOW TO PLAY", .detail = "Superposition, controls and the AI", .accent = theme.gold },
+        .{ .title = "SOLO", .detail = "Find your flow. Make every piece count.", .accent = theme.player_accent },
+        .{ .title = "VERSUS AI", .detail = "Same pieces. A different kind of opponent.", .accent = theme.ai_accent },
+        .{ .title = "HOW TO PLAY", .detail = "A familiar game with a quantum twist.", .accent = theme.gold },
         .{ .title = "QUIT", .accent = theme.ink_muted },
     };
     const items = if (allow_quit) all[0..] else all[0..3];
-    const choice = menu.run(items, 120, 300, 540, if (allow_quit) 84 else 96, ui, dt) orelse return null;
-    return @enumFromInt(choice);
+    const choice = menu.run(items, 80, 338, 560, if (allow_quit) 70 else 88, ui, dt);
+    theme.text("UP / DOWN  Navigate     ENTER  Select", 82, 682, .{ .size = 17, .color = theme.ink_dim });
+    if (choice) |i| return @enumFromInt(i);
+    return null;
 }
 
 fn drawTitle(x: f32, y: f32, time: f32) void {
-    // Two offset copies of the title in the player and AI colors, drifting
-    // apart and together: the title itself in superposition.
-    const drift = 3 + 2 * @sin(time * 1.3);
-    const style = theme.TextStyle{ .size = 96, .weight = .bold, .spacing = 10 };
-    var a = style;
-    a.color = theme.alpha(theme.player_accent, 0.55);
-    theme.text("AMBIGUI2", x - drift, y - drift * 0.5, a);
-    var b = style;
-    b.color = theme.alpha(theme.ai_accent, 0.55);
-    theme.text("AMBIGUI2", x + drift, y + drift * 0.5, b);
-    var c = style;
-    c.color = theme.ink;
-    theme.text("AMBIGUI2", x, y, c);
-    theme.text("QUANTUM TETRIS  /  EXPECTIMAX AI", x + 6, y + 104, .{ .size = 20, .weight = .bold, .color = theme.ink_dim, .spacing = 5 });
+    const drift: f32 = if (theme.reduced_motion) 1 else 1.5 + @sin(time * 1.3);
+    const style = theme.TextStyle{ .size = 100, .weight = .bold, .spacing = 7 };
+    var shadow = style;
+    shadow.color = theme.alpha(theme.player_accent, 0.45);
+    theme.text("AMBIGUI2", x - drift, y + drift, shadow);
+    theme.text("AMBIGUI2", x, y, style);
+}
+
+/// A living diagram of the game's two possible outcomes.
+fn drawSuperposition(clock: f32) void {
+    const time = if (theme.reduced_motion) 0 else clock;
+    const cx: f32 = 942;
+    const cy: f32 = 320;
+    const bob = @sin(time * 1.5) * 9;
+    for (0..12) |i| {
+        const radius = 235 - @as(f32, @floatFromInt(i)) * 16;
+        rl.DrawCircleV(.{ .x = cx, .y = cy }, radius, theme.alpha(theme.player_accent, 0.008));
+    }
+    rl.DrawRing(.{ .x = cx, .y = cy }, 181, 182, 0, 360, 100, theme.alpha(theme.panel_edge, 0.8));
+    rl.DrawRing(.{ .x = cx, .y = cy }, 211, 212, 30, 150, 48, theme.alpha(theme.ai_accent, 0.22));
+    rl.DrawRing(.{ .x = cx, .y = cy }, 211, 212, 210, 330, 48, theme.alpha(theme.player_accent, 0.22));
+    for (0..3) |i| {
+        const angle = time * 0.22 + @as(f32, @floatFromInt(i)) * std.math.tau / 3;
+        rl.DrawCircleV(.{ .x = cx + @cos(angle) * 181, .y = cy + @sin(angle) * 181 }, 3, theme.alpha(theme.player_accent, 0.65));
+    }
+    var a = Piece.init(.T);
+    a.rotateCW();
+    const b = Piece.init(.I);
+    board_view.drawMini(&a, cx - 42, cy - 16 + bob, 48, 0.95);
+    board_view.drawMini(&b, cx + 38, cy + 35 - bob, 42, 0.72);
+    theme.label("SUPERPOSITION", 854, 80, theme.ink_dim);
+    theme.panel(theme.rect(748, 490, 180, 66), null);
+    theme.panel(theme.rect(950, 490, 180, 66), null);
+    theme.label("STATE A", 764, 503, theme.ai_accent);
+    theme.text("70%", 912, 518, .{ .size = 30, .weight = .bold, .align_x = .right });
+    theme.label("STATE B", 966, 503, theme.player_accent);
+    theme.text("30%", 1114, 518, .{ .size = 30, .weight = .bold, .align_x = .right });
+    theme.text("Both possibilities. One perfect placement.", cx, 588, .{ .size = 21, .color = theme.ink_dim, .align_x = .center });
+    theme.text("QUANTUM TETRIS  /  EXPECTIMAX AI", cx, 622, .{ .size = 14, .weight = .bold, .color = theme.ink_muted, .spacing = 2, .align_x = .center });
 }
 
 pub const Difficulty = @import("../ai/agent.zig").Difficulty;
@@ -153,9 +210,9 @@ pub fn difficultyMenu(menu: *Menu, ui: UiInput, dt: f32) ?DifficultyChoice {
     theme.text("Same seed, same pieces. Highest score when both have topped out wins.", 124, 152, .{ .size = 20, .color = theme.ink_dim });
 
     const items = [_]Item{
-        .{ .title = "EASY", .detail = "No board sense, grabs any line clear. One move per second.", .accent = theme.rgb(0x5be37d) },
-        .{ .title = "MEDIUM", .detail = "Trained evaluation, looks at the current piece only. Two moves per second.", .accent = theme.gold },
-        .{ .title = "HARD", .detail = "Expectimax over current, next and hold. As fast as it can think.", .accent = theme.danger },
+        .{ .title = "EASY", .detail = "A gentle start. One move per second.", .accent = theme.rgb(0x5be37d) },
+        .{ .title = "MEDIUM", .detail = "A thoughtful challenger. Two moves per second.", .accent = theme.gold },
+        .{ .title = "HARD", .detail = "Thinks ahead across both outcomes. Full speed.", .accent = theme.danger },
     };
     if (ui.back) return .back;
     const choice = menu.run(&items, 120, 220, 760, 96, ui, dt) orelse {
@@ -188,7 +245,7 @@ pub fn howToPlay(ui: UiInput, time: f32) bool {
     for (lines, 0..) |line, i| {
         theme.text(line, left.x + 24, left.y + 52 + @as(f32, @floatFromInt(i)) * 25, .{ .size = 20, .color = theme.ink_dim });
     }
-    const pulse = 0.5 + 0.5 * @sin(time * 2);
+    const pulse: f32 = if (theme.reduced_motion) 0.5 else 0.5 + 0.5 * @sin(time * 2);
     var a = Piece.init(.T);
     const b = Piece.init(.L);
     a.rotateCW();
@@ -243,9 +300,13 @@ pub fn dim(amount: f32) void {
 pub fn countdown(t: f32) void {
     const step: f32 = 0.7;
     const index: usize = @intFromFloat(@min(3, @floor(t / step)));
-    const local = (t - @as(f32, @floatFromInt(index)) * step) / step;
+    const local = std.math.clamp((t - @as(f32, @floatFromInt(index)) * step) / step, 0, 1);
     const labels = [_][:0]const u8{ "3", "2", "1", "GO" };
-    const scale = 1.4 - 0.4 * @min(1, local * 3);
+    const scale = if (theme.reduced_motion) 1 else 1 + 0.4 * (1 - theme.easeOut(local * 3));
+    const center = rl.Vector2{ .x = theme.VW / 2, .y = theme.VH / 2 };
+    const radius = if (theme.reduced_motion) 104 else 104 + theme.easeOut(local) * 26;
+    rl.DrawRing(center, radius, radius + 2, -90, -90 + 360 * (1 - local), 64, theme.alpha(theme.player_accent, 0.6 * (1 - local)));
+    theme.label("GET READY", theme.VW / 2 - 54, theme.VH / 2 + 108, theme.ink_dim);
     const fade = if (index == 3) 1 - local else 1;
     dim(0.35 * (if (index == 3) 1 - local else 1));
     theme.text(labels[index], @as(f32, theme.VW) / 2, @as(f32, theme.VH) / 2 - 70 * scale, .{

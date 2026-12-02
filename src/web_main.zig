@@ -38,6 +38,10 @@ export fn updateFrame() void {
     app.frame();
 }
 
+export fn set_reduced_motion(enabled: c_int) void {
+    theme.reduced_motion = enabled != 0;
+}
+
 // ── Entry point ────────────────────────────────────────────────────────────────
 export fn game_init() void {
     rl.InitWindow(theme.VW, theme.VH, "ambigui2");

@@ -39,10 +39,11 @@ it becomes.
   The browser has no threads, so the AI runs as a resumable search that thinks
   for about 6 ms per frame and keeps the game at 60 fps. The whole web build is
   about 140 KB compressed.
-- **Game-quality interface, no image assets.** Menus, a colored glossy stack,
-  line-clear particles and flashes, action text, screen shake, a countdown, a
-  pause menu and results screens are all drawn in code from a 1280×720 virtual
-  canvas that scales to any window. Fonts are subset and embedded in the binary.
+- **Game-quality interface, no image assets.** Animated menus, inset colored tiles,
+  screen transitions, drop trails, line-clear particles and a countdown are drawn
+  in code from a 1280×720 virtual canvas that scales to any window. Press **M**
+  for reduced motion; the browser also respects your system preference. Fonts
+  are subset and embedded in the binary.
 - **Tested and verified.** 48 unit tests and CI on every push. Performance
   refactors were checked against recorded moves from the old code: identical
   moves on every seed before any behaviour change was made.
@@ -171,6 +172,7 @@ zig build demo
 | Z or Left Ctrl | Rotate counter-clockwise |
 | C or Left Shift | Hold |
 | Esc | Pause (resume, restart or quit to menu) |
+| M | Toggle full / reduced motion (desktop and browser) |
 | Enter / mouse | Choose in menus |
 
 | Difficulty | Opponent |

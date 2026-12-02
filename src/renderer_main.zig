@@ -51,6 +51,7 @@ pub fn main() !void {
     }
 
     var app = app_mod.App(ThreadedAi).init(&ai, config.seed, randomSeed, true);
+    defer app.deinit();
     while (!rl.WindowShouldClose() and !app.should_quit) {
         app.frame();
     }

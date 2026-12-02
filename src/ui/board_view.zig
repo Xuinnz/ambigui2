@@ -53,22 +53,24 @@ pub fn draw(side: Side, state: *const GameState, fx: *const fx_mod.BoardFx, time
     drawLevel(side, state);
 
     // Playfield
-    const accent = theme.mix(side.accent, theme.danger, fx.danger * (0.6 + 0.4 * @sin(time * 6)));
-    theme.glowFrame(theme.rect(bx, by, BOARD_W, BOARD_H), accent, 1 + fx.danger);
+    const pulse: f32 = if (theme.reduced_motion) 1 else 0.7 + 0.3 * @sin(time * 4);
+    const accent = theme.mix(side.accent, theme.danger, fx.danger * pulse);
+    theme.glowFrame(theme.rect(bx, by, BOARD_W, BOARD_H), accent, 0.45 + fx.danger * 0.5);
     rl.DrawRectangleRec(theme.rect(bx, by, BOARD_W, BOARD_H), theme.alpha(theme.well, 0.94));
     drawGrid(bx, by);
+    rl.DrawRectangleGradientV(@intFromFloat(bx), @intFromFloat(by), @intFromFloat(BOARD_W), 110, theme.alpha(side.accent, 0.045), theme.alpha(side.accent, 0));
     if (fx.danger > 0.01) {
         rl.DrawRectangleGradientV(@intFromFloat(bx), @intFromFloat(by), @intFromFloat(BOARD_W), @intFromFloat(BOARD_H / 2), theme.alpha(theme.danger, 0.12 * fx.danger), theme.alpha(theme.danger, 0));
     }
 
     drawStack(bx, by, state, fx);
+    fx.drawTrails(bx, by);
     fx.drawClearFlash(bx, by);
     if (!state.game_over) {
         drawGhosts(bx, by, state);
         drawActive(bx, by, state, time);
     }
     fx.drawLockFlash(bx, by);
-    fx.drawTrails(bx, by);
     fx.drawParticles(bx, by);
     fx.drawPopup(side.boardX() - GAP - 4, BOARD_Y + 262);
 
@@ -89,11 +91,11 @@ fn drawHeader(side: Side) void {
 fn drawGrid(bx: f32, by: f32) void {
     for (1..Board.WIDTH) |x| {
         const gx = bx + @as(f32, @floatFromInt(x)) * CELL;
-        rl.DrawLineEx(.{ .x = gx, .y = by }, .{ .x = gx, .y = by + BOARD_H }, 1, theme.grid_line);
+        rl.DrawLineEx(.{ .x = gx, .y = by }, .{ .x = gx, .y = by + BOARD_H }, 1, theme.alpha(theme.grid_line, 0.7));
     }
     for (1..Board.HEIGHT) |y| {
         const gy = by + @as(f32, @floatFromInt(y)) * CELL;
-        rl.DrawLineEx(.{ .x = bx, .y = gy }, .{ .x = bx + BOARD_W, .y = gy }, 1, theme.grid_line);
+        rl.DrawLineEx(.{ .x = bx, .y = gy }, .{ .x = bx + BOARD_W, .y = gy }, 1, theme.alpha(theme.grid_line, 0.7));
     }
 }
 
@@ -164,7 +166,7 @@ fn drawGhosts(bx: f32, by: f32, state: *const GameState) void {
 /// Both superposed states, each as solid as it is likely, gently shimmering.
 fn drawActive(bx: f32, by: f32, state: *const GameState, time: f32) void {
     const qp = &state.current_piece;
-    const shimmer = 0.12 * @sin(time * 5);
+    const shimmer: f32 = if (theme.reduced_motion) 0 else 0.06 * @sin(time * 3);
     const pa = qp.prob_a;
     if (!qp.locked_a) drawPiece(bx, by, &qp.state_a, theme.shapeColor(qp.state_a.shape_type), std.math.clamp(0.45 + 0.55 * pa + shimmer, 0.3, 1), false);
     if (!qp.locked_b) drawPiece(bx, by, &qp.state_b, theme.shapeColor(qp.state_b.shape_type), std.math.clamp(0.45 + 0.55 * (1 - pa) - shimmer, 0.3, 1), false);
@@ -213,6 +215,9 @@ fn drawHold(side: Side, state: *const GameState) void {
     theme.label("HOLD", r.x + 12, r.y + 8, theme.ink_muted);
     if (state.held_piece) |*held| {
         drawQuantumMini(held, r.x, r.y + 22, r.width, r.height - 22, if (state.hold_used) 0.35 else 1);
+    } else {
+        theme.text("C / SHIFT", r.x + r.width / 2, r.y + 43, .{ .size = 19, .weight = .bold, .color = theme.ink_dim, .align_x = .center });
+        theme.text("Store a piece", r.x + r.width / 2, r.y + 66, .{ .size = 15, .color = theme.ink_muted, .align_x = .center });
     }
 }
 
@@ -258,8 +263,9 @@ fn drawLevel(side: Side, state: *const GameState) void {
 }
 
 fn drawStats(side: Side, state: *const GameState) void {
-    const x = side.x + COLUMN_W;
+    const x = side.x + COLUMN_W - 12;
     var y = BOARD_Y + BOARD_H - 232;
+    theme.panel(theme.rect(side.x, y - 10, COLUMN_W, 242), null);
     const pieces = stats.piecesPlaced(state);
     var time_buf: [24]u8 = undefined;
 
@@ -287,5 +293,5 @@ fn statBlock(right_x: f32, y: f32, name: [:0]const u8, value: [:0]const u8, sub:
         theme.text(s, right_x, y + 26, .{ .size = 17, .weight = .medium, .color = theme.ink_dim, .align_x = .right });
         vx -= theme.measure(s, .{ .size = 17 }) + 8;
     }
-    theme.text(value, vx, y + 14, .{ .size = 32, .weight = .bold, .color = theme.ink, .align_x = .right });
+    theme.text(value, vx, y + 16, .{ .size = 29, .weight = .bold, .color = theme.ink, .align_x = .right });
 }

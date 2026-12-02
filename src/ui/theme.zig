@@ -29,20 +29,33 @@ pub fn mix(a: Color, b: Color, t: f32) Color {
 }
 
 // ── Palette ───────────────────────────────────────────────────────────────────
-pub const bg_top = rgb(0x0b0c1a);
-pub const bg_bottom = rgb(0x1a1036);
-pub const well = rgb(0x07080f);
-pub const grid_line = rgb(0x1b1d2e);
-pub const panel_fill = rgb(0x111324);
-pub const panel_edge = rgb(0x2a2d48);
+pub const bg_top = rgb(0x080f1c);
+pub const bg_bottom = rgb(0x111329);
+pub const well = rgb(0x080d17);
+pub const grid_line = rgb(0x172234);
+pub const panel_fill = rgb(0x111e30);
+pub const panel_edge = rgb(0x2b3b51);
 pub const ink = rgb(0xf2f3ff);
 pub const ink_dim = rgb(0xa9adc9);
-pub const ink_muted = rgb(0x6b6f8e);
-pub const player_accent = rgb(0x3fd7ff);
-pub const ai_accent = rgb(0xff4fa3);
+pub const ink_muted = rgb(0x8b9bb4);
+pub const player_accent = rgb(0x60e5d2);
+pub const ai_accent = rgb(0xc397ff);
 pub const gold = rgb(0xffd23f);
 pub const danger = rgb(0xff3b5c);
 pub const garbage = rgb(0x6d7086);
+
+/// Shared presentation preference; never affects game timing or input.
+pub var reduced_motion = false;
+
+pub fn easeOut(t: f32) f32 {
+    const k = 1 - std.math.clamp(t, 0, 1);
+    return 1 - k * k * k;
+}
+
+pub fn approach(value: f32, target: f32, speed: f32, dt: f32) f32 {
+    if (reduced_motion) return target;
+    return value + (target - value) * (1 - @exp(-speed * dt));
+}
 
 pub fn shapeColor(shape: ShapeType) Color {
     return switch (shape) {
@@ -146,16 +159,15 @@ pub fn fillRect(r: rl.Rectangle, c: Color) void {
     rl.DrawRectangleRec(r, c);
 }
 
-/// A glossy mino: lit top-left edge, shaded bottom-right edge, flat face.
+/// Inset tiles with a fine rim and a quiet highlight, readable at small sizes.
 pub fn mino(x: f32, y: f32, s: f32, c: Color, opacity: f32) void {
     if (opacity <= 0.01) return;
-    const edge = @max(1.0, s * 0.14);
-    const face = alpha(c, opacity);
-    rl.DrawRectangleRec(rect(x, y, s, s), alpha(mix(c, rgb(0x000000), 0.35), opacity));
-    rl.DrawRectangleRec(rect(x, y, s - edge, s - edge), alpha(mix(c, rgb(0xffffff), 0.35), opacity));
-    rl.DrawRectangleRec(rect(x + edge, y + edge, s - 2 * edge, s - 2 * edge), face);
-    // A soft highlight in the upper half of the face.
-    rl.DrawRectangleRec(rect(x + edge, y + edge, s - 2 * edge, (s - 2 * edge) * 0.35), alpha(rgb(0xffffff), 0.12 * opacity));
+    const inset = @max(0.8, s * 0.045);
+    const r = rect(x + inset, y + inset, s - inset * 2, s - inset * 2);
+    rl.DrawRectangleRec(r, alpha(mix(c, well, 0.22), opacity));
+    rl.DrawRectangleRec(rect(r.x + 2, r.y + 2, r.width - 4, r.height * 0.45), alpha(c, 0.65 * opacity));
+    rl.DrawRectangleLinesEx(r, 1, alpha(mix(c, ink, 0.25), 0.8 * opacity));
+    rl.DrawRectangleRec(rect(r.x + 1, r.y + 1, r.width - 2, @max(1, s * 0.06)), alpha(ink, 0.35 * opacity));
 }
 
 /// Outline-only mino, for ghost pieces.
@@ -166,8 +178,10 @@ pub fn ghostMino(x: f32, y: f32, s: f32, c: Color, opacity: f32) void {
 
 /// A rounded translucent panel with a hairline edge.
 pub fn panel(r: rl.Rectangle, accent: ?Color) void {
-    rl.DrawRectangleRounded(r, 0.08, 8, alpha(panel_fill, 0.88));
-    rl.DrawRectangleRoundedLinesEx(r, 0.08, 8, 1.5, alpha(accent orelse panel_edge, if (accent != null) 0.55 else 1.0));
+    rl.DrawRectangleRounded(rect(r.x, r.y + 4, r.width, r.height), 0.10, 8, alpha(well, 0.5));
+    rl.DrawRectangleRounded(r, 0.10, 8, alpha(panel_fill, 0.94));
+    rl.DrawRectangleRoundedLinesEx(r, 0.10, 8, 1, alpha(accent orelse panel_edge, if (accent != null) 0.5 else 1.0));
+    rl.DrawRectangleRec(rect(r.x + 10, r.y + 1, r.width - 20, 1), alpha(ink, 0.04));
 }
 
 /// A border with a soft outer glow, used for the playfield frame.

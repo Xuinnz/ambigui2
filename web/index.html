@@ -3,43 +3,88 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ambigui2</title>
-  <meta name="description" content="Dual-state tetromino game with an expectimax AI opponent, written in Zig.">
+  <meta name="theme-color" content="#080f1c">
+  <title>AMBIGUI2 — A game of possibilities</title>
+  <meta name="description" content="Two shapes. One decision. A quantum tetromino game with solo play and an AI opponent.">
   <style>
-    html, body { margin: 0; height: 100%; background: #07080f; overflow: hidden; }
-    body { display: flex; align-items: center; justify-content: center; }
-    /* The game renders at 1280x720; scale it to the largest 16:9 box that fits. */
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #080f1c; overflow: hidden; }
+    body { display: grid; place-items: center; font-family: system-ui, sans-serif; color: #f2f3ff; }
     canvas.emscripten {
-      border: 0; display: block; background: #07080f; outline: none;
-      width: min(100vw, calc(100vh * 16 / 9)) !important;
-      height: min(100vh, calc(100vw * 9 / 16)) !important;
+      border: 0; display: block; background: #080f1c; outline: none;
+      width: min(100vw, calc(100dvh * 16 / 9)) !important;
+      height: min(100dvh, calc(100vw * 9 / 16)) !important;
     }
-    #status { position: fixed; color: #6b6f8e; font: 600 18px system-ui, sans-serif; letter-spacing: 0.2em; }
+    #loading { position: fixed; inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; background: radial-gradient(ellipse at 50% 40%, #17283d, #080f1c 65%); text-align: center; padding: 24px; transition: opacity .3s ease; }
+    #loading.ready { opacity: 0; pointer-events: none; }
+    .mark { display: grid; grid-template-columns: repeat(3, 18px); gap: 4px; margin-bottom: 28px; }
+    .mark i { width: 18px; height: 18px; border: 1px solid #99f4e6; background: #60e5d2; animation: breathe 1.5s ease-in-out infinite alternate; }
+    .mark i:first-child { grid-column: 2; }
+    .mark i:nth-child(2) { grid-column: 1; }
+    .mark i:nth-child(3) { animation-delay: .2s; }
+    .mark i:nth-child(4) { animation-delay: .4s; }
+    h1 { font-size: clamp(26px, 5vw, 40px); letter-spacing: .22em; margin: 0 0 10px; }
+    .tagline { color: #a9adc9; font-size: 15px; margin: 0; }
+    #status { color: #60e5d2; font-size: 12px; letter-spacing: .16em; margin: 34px 0 0; }
+    .track { width: 180px; height: 2px; margin-top: 16px; overflow: hidden; background: #2b3b51; }
+    .track::after { content: ''; display: block; width: 50%; height: 100%; background: #60e5d2; animation: load 1.2s ease-in-out infinite alternate; }
+    #loading.failed .track, #loading.failed .mark { display: none; }
+    #retry { margin-top: 22px; border: 1px solid #60e5d2; border-radius: 6px; background: #111e30; color: #f2f3ff; padding: 10px 22px; font: inherit; cursor: pointer; }
+    #retry:focus-visible { outline: 2px solid #f2f3ff; outline-offset: 4px; }
+    @keyframes breathe { to { opacity: .35; transform: translateY(-4px); } }
+    @keyframes load { from { transform: translateX(-100%); } to { transform: translateX(200%); } }
+    @media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; transition: none !important; } }
   </style>
 </head>
 <body>
-  <div id="status">LOADING</div>
-  <canvas class="emscripten" id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+  <div id="loading">
+    <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <h1>AMBIGUI2</h1>
+    <p class="tagline">Two shapes. One decision.</p>
+    <p id="status" role="status" aria-live="polite">PREPARING YOUR GAME</p>
+    <div class="track" aria-hidden="true"></div>
+    <button id="retry" hidden onclick="location.reload()">Try again</button>
+  </div>
+  <canvas class="emscripten" id="canvas" oncontextmenu="event.preventDefault()" tabindex="0" aria-label="AMBIGUI2 game. Use arrow keys to navigate, Enter to select, Escape to pause, and M to toggle reduced motion."></canvas>
   <script>
+    function showError() {
+      var loading = document.getElementById('loading');
+      loading.classList.remove('ready');
+      loading.classList.add('failed');
+      loading.inert = false;
+      loading.removeAttribute('aria-hidden');
+      document.getElementById('status').textContent = 'Unable to start the game. Please try again.';
+      document.getElementById('retry').hidden = false;
+    }
     var Module = {
       canvas: document.getElementById('canvas'),
       print: function (text) { console.log(text); },
       printErr: function (text) { console.warn(text); },
+      onAbort: showError,
       onRuntimeInitialized: function () {
-        document.getElementById('status').remove();
-        Module.canvas.focus();
-        Module._game_init();
-        (function loop() {
+        try {
+          Module._game_init();
+          Module._set_reduced_motion(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0);
           Module._updateFrame();
-          requestAnimationFrame(loop);
-        })();
+          document.getElementById('loading').classList.add('ready');
+          document.getElementById('loading').inert = true;
+          document.getElementById('loading').setAttribute('aria-hidden', 'true');
+          Module.canvas.focus();
+          (function loop() {
+            Module._updateFrame();
+            requestAnimationFrame(loop);
+          })();
+        } catch (error) {
+          console.error(error);
+          showError();
+        }
       }
     };
-    // Keep arrow keys and space from scrolling the page while playing.
     window.addEventListener('keydown', function (e) {
-      if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.key) >= 0) e.preventDefault();
+      if (document.activeElement === Module.canvas && [' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
     });
   </script>
-  <script src="game.js"></script>
+  <script src="game.js" onerror="showError()"></script>
 </body>
 </html>

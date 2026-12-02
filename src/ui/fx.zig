@@ -257,7 +257,7 @@ pub const BoardFx = struct {
                 continue;
             }
             p.vy += 700 * dt;
-            p.vx *= 1 - 1.5 * dt;
+            p.vx *= @exp(-1.5 * dt);
             p.x += p.vx * dt;
             p.y += p.vy * dt;
             i += 1;
@@ -272,11 +272,12 @@ pub const BoardFx = struct {
         var tallest: u8 = 0;
         for (state.eval_cache.col_heights) |h| tallest = @max(tallest, h);
         const target: f32 = if (state.game_over) 0 else std.math.clamp((@as(f32, @floatFromInt(tallest)) - 13) / 5, 0, 1);
-        self.danger += (target - self.danger) * @min(1, dt * 4);
+        self.danger = theme.approach(self.danger, target, 4, dt);
     }
 
     /// Board offset for shake and the small downward bump on locks.
     pub fn offset(self: *const BoardFx) rl.Vector2 {
+        if (theme.reduced_motion) return .{ .x = 0, .y = 0 };
         const s = self.shake;
         return .{
             .x = @sin(self.time * 91) * s,
@@ -290,9 +291,14 @@ pub const BoardFx = struct {
         if (self.clear_t <= 0) return;
         for (0..H) |y| {
             if ((self.clear_rows >> @intCast(y)) & 1 == 0) continue;
-            const grow = (1 - self.clear_t) * CELL * 0.6;
+            const grow = if (theme.reduced_motion) 0 else theme.easeOut(1 - self.clear_t) * CELL * 0.6;
             const r = theme.rect(ox - grow * 0.5, oy + @as(f32, @floatFromInt(y)) * CELL - grow * 0.15, CELL * W + grow, CELL + grow * 0.3);
-            rl.DrawRectangleRec(r, theme.alpha(theme.rgb(0xffffff), 0.55 * self.clear_t));
+            rl.DrawRectangleRec(r, theme.alpha(theme.player_accent, (if (theme.reduced_motion) @as(f32, 0.18) else 0.4) * self.clear_t * self.clear_t));
+            if (!theme.reduced_motion) {
+                const sweep = theme.easeOut(1 - self.clear_t) * CELL * W / 2;
+                const middle = ox + CELL * W / 2;
+                rl.DrawRectangleRec(theme.rect(middle - sweep, r.y + CELL / 2, sweep * 2, 2), theme.alpha(theme.ink, self.clear_t));
+            }
         }
     }
 
@@ -302,11 +308,14 @@ pub const BoardFx = struct {
             if (c[1] < 0 or c[1] >= H) continue;
             const x = ox + @as(f32, @floatFromInt(c[0])) * CELL;
             const y = oy + @as(f32, @floatFromInt(c[1])) * CELL;
-            rl.DrawRectangleRec(theme.rect(x, y, CELL, CELL), theme.alpha(theme.rgb(0xffffff), 0.6 * self.lock_flash.t));
+            const opacity = (if (theme.reduced_motion) @as(f32, 0.16) else 0.45) * self.lock_flash.t * self.lock_flash.t;
+            rl.DrawRectangleRec(theme.rect(x + 1, y + 1, CELL - 2, CELL - 2), theme.alpha(theme.ink, opacity));
+            rl.DrawRectangleLinesEx(theme.rect(x + 1, y + 1, CELL - 2, CELL - 2), 1, theme.alpha(theme.ink, self.lock_flash.t * 0.6));
         }
     }
 
     pub fn drawTrails(self: *const BoardFx, ox: f32, oy: f32) void {
+        if (theme.reduced_motion) return;
         for (self.trails) |t| {
             if (t.t <= 0 or t.y_bottom <= t.y_top) continue;
             const x = ox + @as(f32, @floatFromInt(t.x0)) * CELL;
@@ -315,13 +324,17 @@ pub const BoardFx = struct {
             const bottom = oy + @as(f32, @floatFromInt(t.y_bottom + 1)) * CELL;
             const a = theme.alpha(t.color, 0.35 * t.t);
             rl.DrawRectangleGradientV(@intFromFloat(x), @intFromFloat(top), @intFromFloat(w), @intFromFloat(bottom - top), theme.alpha(t.color, 0), a);
+            rl.DrawRectangleRec(theme.rect(x, bottom - 2, w, 2), theme.alpha(theme.ink, 0.7 * t.t * t.t));
         }
     }
 
     pub fn drawParticles(self: *const BoardFx, ox: f32, oy: f32) void {
+        if (theme.reduced_motion) return;
         for (self.particles[0..self.particle_count]) |p| {
             const k = p.life / p.max_life;
-            rl.DrawRectangleRec(theme.rect(ox + p.x - p.size / 2, oy + p.y - p.size / 2, p.size, p.size), theme.alpha(p.color, k));
+            const size = p.size * (0.4 + 0.6 * k);
+            rl.DrawLineEx(.{ .x = ox + p.x - p.vx * 0.018, .y = oy + p.y - p.vy * 0.018 }, .{ .x = ox + p.x, .y = oy + p.y }, @max(1, size * 0.5), theme.alpha(p.color, k * 0.35));
+            rl.DrawRectangleRec(theme.rect(ox + p.x - size / 2, oy + p.y - size / 2, size, size), theme.alpha(p.color, k));
         }
     }
 
@@ -329,8 +342,8 @@ pub const BoardFx = struct {
     pub fn drawPopup(self: *const BoardFx, right_x: f32, y: f32) void {
         if (self.popup.t <= 0) return;
         const t = self.popup.t;
-        const rise = (1 - t) * 18;
-        const pop = 1 + @max(0, t - 0.85) * 2.5;
+        const rise = if (theme.reduced_motion) 0 else theme.easeOut(1 - t) * 18;
+        const pop = if (theme.reduced_motion) 1 else 1 + @max(0, t - 0.85) * 1.6;
         var title_buf: [25]u8 = undefined;
         @memcpy(title_buf[0..self.popup.title_len], self.popup.title[0..self.popup.title_len]);
         title_buf[self.popup.title_len] = 0;

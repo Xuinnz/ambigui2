@@ -63,12 +63,17 @@ pub fn App(comptime Ai: type) type {
         allow_quit: bool,
         should_quit: bool = false,
         target: rl.RenderTexture2D,
+        previous: rl.RenderTexture2D,
+        drawn_screen: Screen = .main_menu,
+        transition_t: f32 = 1,
 
         /// Call after the window exists.
         pub fn init(ai_driver: *Ai, fixed_seed: u64, random_seed: *const fn () u64, allow_quit: bool) Self {
             theme.loadFonts();
             const target = rl.LoadRenderTexture(theme.VW, theme.VH);
             rl.SetTextureFilter(target.texture, rl.TEXTURE_FILTER_BILINEAR);
+            const previous = rl.LoadRenderTexture(theme.VW, theme.VH);
+            rl.SetTextureFilter(previous.texture, rl.TEXTURE_FILTER_BILINEAR);
             return .{
                 .profile = agent.profileFor(.Medium),
                 .ai_driver = ai_driver,
@@ -78,7 +83,13 @@ pub fn App(comptime Ai: type) type {
                 .random_seed = random_seed,
                 .allow_quit = allow_quit,
                 .target = target,
+                .previous = previous,
             };
+        }
+
+        pub fn deinit(self: *Self) void {
+            rl.UnloadRenderTexture(self.target);
+            rl.UnloadRenderTexture(self.previous);
         }
 
         fn startGame(self: *Self) void {
@@ -196,6 +207,24 @@ pub fn App(comptime Ai: type) type {
         pub fn frame(self: *Self) void {
             const dt = @min(rl.GetFrameTime(), 0.1);
             self.time += dt;
+            if (rl.IsKeyPressed(rl.KEY_M)) theme.reduced_motion = !theme.reduced_motion;
+            if (self.drawn_screen != self.screen) {
+                // Preserve the last frame for a short crossfade into the new screen.
+                rl.BeginTextureMode(self.previous);
+                rl.ClearBackground(theme.bg_top);
+                rl.DrawTextureRec(self.target.texture, .{ .x = 0, .y = 0, .width = theme.VW, .height = -theme.VH }, .{ .x = 0, .y = 0 }, theme.rgb(0xffffff));
+                rl.EndTextureMode();
+                self.drawn_screen = self.screen;
+                self.transition_t = 0;
+                switch (self.screen) {
+                    .main_menu => self.main_menu.enter(),
+                    .difficulty => self.difficulty_menu.enter(),
+                    .paused => self.pause_menu.enter(),
+                    .results => self.results_menu.enter(),
+                    else => {},
+                }
+            }
+            self.transition_t = if (theme.reduced_motion) 1 else @min(1, self.transition_t + dt / 0.22);
             const ui = self.uiInput();
 
             rl.BeginTextureMode(self.target);
@@ -205,6 +234,10 @@ pub fn App(comptime Ai: type) type {
             };
             screens.drawBackground(self.time, if (in_game) 0.5 else 1);
             if (in_game) self.gameFrame(ui, dt) else self.menuFrame(ui, dt);
+            if (self.screen == .playing) {
+                theme.text("ARROWS  Move / rotate     SPACE  Drop     C  Hold     ESC  Pause", 28, 697, .{ .size = 14, .color = theme.ink_dim });
+            }
+            theme.text(if (theme.reduced_motion) "M  MOTION: REDUCED" else "M  MOTION: FULL", theme.VW - 28, 697, .{ .size = 13, .weight = .bold, .color = theme.ink_muted, .spacing = 1, .align_x = .right });
             rl.EndTextureMode();
 
             const v = self.viewport();
@@ -218,6 +251,9 @@ pub fn App(comptime Ai: type) type {
                 0,
                 theme.rgb(0xffffff),
             );
+            if (self.transition_t < 1) {
+                rl.DrawTexturePro(self.previous.texture, .{ .x = 0, .y = 0, .width = theme.VW, .height = -theme.VH }, .{ .x = v.x, .y = v.y, .width = theme.VW * v.scale, .height = theme.VH * v.scale }, .{ .x = 0, .y = 0 }, 0, theme.alpha(theme.rgb(0xffffff), 1 - theme.easeOut(self.transition_t)));
+            }
             rl.EndDrawing();
         }
 
@@ -289,7 +325,9 @@ pub fn App(comptime Ai: type) type {
             self.drawBoards();
 
             const overlay_ui = if (self.screen == entry_screen) ui else ui.idle();
-            switch (self.screen) {
+            // Render the screen we entered with. A newly requested overlay
+            // starts next frame, allowing the crossfade to capture the board.
+            switch (entry_screen) {
                 .countdown => screens.countdown(self.countdown_t),
                 .paused => if (screens.pauseMenu(&self.pause_menu, overlay_ui, dt)) |choice| switch (choice) {
                     .resume_game => self.screen = if (self.countdown_t >= screens.COUNTDOWN_SECONDS) .playing else .countdown,

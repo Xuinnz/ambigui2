@@ -118,7 +118,7 @@ pub fn build(b: *std.Build) !void {
         "-sUSE_GLFW=3",
         "-sSTACK_SIZE=1048576",
         "-sALLOW_MEMORY_GROWTH=1",
-        "-sEXPORTED_FUNCTIONS=['_game_init','_updateFrame']",
+        "-sEXPORTED_FUNCTIONS=['_game_init','_updateFrame','_set_reduced_motion']",
         "-O2",
         "-o",
     });
