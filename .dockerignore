@@ -1,0 +1,13 @@
+# Only what `zig build web` needs goes into the build context.
+.git
+.github
+.zig-cache
+zig-out
+public
+libs
+assets
+docs
+tools
+*:Zone.Identifier
+data/*
+!data/weights.json

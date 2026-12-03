@@ -21,6 +21,15 @@ pub const Board = struct {
         self.grid = [_]u16{0} ** HEIGHT;
     }
 
+    /// Rows that are completely filled, as a bitmask (bit r = row r).
+    pub fn fullRowsMask(self: *const Board) u32 {
+        var mask: u32 = 0;
+        for (self.grid, 0..) |row, r| {
+            if ((row & ROW_MASK) == ROW_MASK) mask |= @as(u32, 1) << @intCast(r);
+        }
+        return mask;
+    }
+
     // check if specific row is complete
     // evaluates in O(1) time since you only compare it with the hex
     pub inline fn isLineFull(self: *const Board, row_idx: usize) bool {
@@ -198,4 +207,12 @@ test "Board.clearFullLines handles consecutive full rows" {
     try std.testing.expectEqual(@as(u16, 0x0002), board.grid[18]);
     try std.testing.expectEqual(@as(u16, 0x0001), board.grid[17]);
     try std.testing.expectEqual(@as(u16, 0), board.grid[16]);
+}
+
+test "Board.fullRowsMask" {
+    var board = Board.init();
+    board.grid[3] = Board.ROW_MASK;
+    board.grid[19] = Board.ROW_MASK;
+    board.grid[18] = Board.ROW_MASK - 1;
+    try std.testing.expectEqual(@as(u32, (1 << 3) | (1 << 19)), board.fullRowsMask());
 }

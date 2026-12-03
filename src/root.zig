@@ -16,4 +16,5 @@ test "include all module tests" {
     _ = @import("ai/worker.zig");
 
     _ = @import("ui/input.zig");
+    _ = @import("ui/stats.zig");
 }

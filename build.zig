@@ -21,12 +21,10 @@ pub fn build(b: *std.Build) !void {
         .root_source_file = weights_files.add("trained_weights.zig", "pub const json = @embedFile(\"weights.json\");\n"),
     });
 
-    const raylib_dep = b.dependency("raylib_zig", .{
-        .target = target,
-        .optimize = optimize,
-        .linux_display_backend = .Wayland,
-    });
-    const raylib_artifact = raylib_dep.artifact("raylib");
+    // The desktop game needs raylib-zig, whose build script requires the
+    // Wayland dev tools. Web-only builds (like the Docker image) pass
+    // -Ddesktop=false so the dependency is never fetched or configured.
+    const desktop = b.option(bool, "desktop", "Configure the raylib desktop game (default true)") orelse true;
 
     const Exe = struct {
         name: []const u8,
@@ -44,6 +42,7 @@ pub fn build(b: *std.Build) !void {
     };
 
     for (exes) |spec| {
+        if (spec.raylib and !desktop) continue;
         const exe = b.addExecutable(.{
             .name = spec.name,
             .root_module = b.createModule(.{
@@ -55,7 +54,12 @@ pub fn build(b: *std.Build) !void {
         exe.root_module.addOptions("config", ai_options);
         exe.root_module.addImport("trained_weights", weights_mod);
         if (spec.raylib) {
-            exe.linkLibrary(raylib_artifact);
+            const raylib_dep = b.lazyDependency("raylib_zig", .{
+                .target = target,
+                .optimize = optimize,
+                .linux_display_backend = .Wayland,
+            }) orelse continue;
+            exe.linkLibrary(raylib_dep.artifact("raylib"));
             // raylib's static archive lists the system .so files it needs as
             // members; LLD warns about them and Zig 0.15 fails the build on any
             // linker warning. Zig's own ELF linker handles them.
@@ -114,15 +118,13 @@ pub fn build(b: *std.Build) !void {
         "-sUSE_GLFW=3",
         "-sSTACK_SIZE=1048576",
         "-sALLOW_MEMORY_GROWTH=1",
-        "-sEXPORTED_FUNCTIONS=['_game_init','_updateFrame']",
+        "-sEXPORTED_FUNCTIONS=['_game_init','_updateFrame','_set_reduced_motion']",
         "-O2",
-        "--preload-file",
+        "-o",
     });
-    // Mounted at /web-assets in the browser's virtual filesystem.
-    emcc.addDecoratedDirectoryArg("", b.path("web-assets"), "@/web-assets");
-    emcc.addArg("-o");
     const game_js = emcc.addOutputFileArg("game.js");
-    // emcc writes game.wasm and game.data next to game.js.
+    // emcc writes game.wasm next to game.js. Fonts are embedded, so there is
+    // no asset bundle to preload.
     const web_dir = game_js.dirname();
 
     const install_web = b.addInstallDirectory(.{
